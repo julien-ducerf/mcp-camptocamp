@@ -17,6 +17,32 @@ export interface RouteSearchResponse {
   total: number;
 }
 
+export interface RouteSearchFilters {
+  query?: string;
+  activities?: string[];
+  waypointIds?: number[];
+
+  globalRatingMin?: string;
+  globalRatingMax?: string;
+
+  rockFreeRatingMin?: string;
+  rockFreeRatingMax?: string;
+
+  elevationMin?: number;
+  elevationMax?: number;
+
+  heightDiffMin?: number;
+  heightDiffMax?: number;
+
+  orientations?: string[];
+
+  bbox?: string;
+  sort?: string;
+
+  offset?: number;
+  limit?: number;
+}
+
 export interface RouteDetail {
   document_id: number;
   locales: Array<{
@@ -72,15 +98,111 @@ export interface WaypointDetail {
 }
 
 export async function searchRoutes(
-  query: string,
+  queryOrFilters: string | RouteSearchFilters,
   limit = DEFAULT_LIMIT,
   lang = DEFAULT_LANG
 ): Promise<RouteSearchResponse> {
-  const params = new URLSearchParams({ q: query, limit: String(limit), lang });
-  const response = await fetch(`${BASE_URL}/routes?${params}`);
-  if (!response.ok) {
-    throw new Error(`Camptocamp API error: ${response.status} ${response.statusText}`);
+  if (typeof queryOrFilters === "string") {
+    return searchRoutesAdvanced(
+      {
+        query: queryOrFilters,
+        limit,
+      },
+      lang
+    );
   }
+
+  return searchRoutesAdvanced(queryOrFilters, lang);
+}
+
+function createRangeValue(
+  minimum?: string | number,
+  maximum?: string | number
+): string | undefined {
+  if (minimum === undefined && maximum === undefined) {
+    return undefined;
+  }
+
+  return `${minimum ?? ""},${maximum ?? ""}`;
+}
+
+export async function searchRoutesAdvanced(
+  filters: RouteSearchFilters,
+  lang = DEFAULT_LANG
+): Promise<RouteSearchResponse> {
+  const params = new URLSearchParams({
+    lang,
+    limit: String(filters.limit ?? DEFAULT_LIMIT),
+  });
+
+  if (filters.offset !== undefined) {
+    params.set("offset", String(filters.offset));
+  }
+
+  if (filters.query?.trim()) {
+    params.set("q", filters.query.trim());
+  }
+
+  if (filters.activities?.length) {
+    params.set("act", filters.activities.join(","));
+  }
+
+  if (filters.waypointIds?.length) {
+    params.set("w", filters.waypointIds.join(","));
+  }
+
+  const globalRating = createRangeValue(
+    filters.globalRatingMin,
+    filters.globalRatingMax
+  );
+  if (globalRating) {
+    params.set("grat", globalRating);
+  }
+
+  const rockFreeRating = createRangeValue(
+    filters.rockFreeRatingMin,
+    filters.rockFreeRatingMax
+  );
+  if (rockFreeRating) {
+    params.set("frat", rockFreeRating);
+  }
+
+  const elevation = createRangeValue(
+    filters.elevationMin,
+    filters.elevationMax
+  );
+  if (elevation) {
+    params.set("ele", elevation);
+  }
+
+  const heightDiff = createRangeValue(
+    filters.heightDiffMin,
+    filters.heightDiffMax
+  );
+  if (heightDiff) {
+    params.set("hdif", heightDiff);
+  }
+
+  if (filters.orientations?.length) {
+    params.set("fac", filters.orientations.join(","));
+  }
+
+  if (filters.bbox?.trim()) {
+    params.set("bbox", filters.bbox.trim());
+  }
+
+  if (filters.sort?.trim()) {
+    params.set("sort", filters.sort.trim());
+  }
+
+  const response = await fetch(`${BASE_URL}/routes?${params}`);
+
+  if (!response.ok) {
+    throw new Error(
+      `Camptocamp API error: ${response.status} ${response.statusText}`
+    );
+  }
+
   return response.json() as Promise<RouteSearchResponse>;
 }
 

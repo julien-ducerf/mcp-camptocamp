@@ -6,6 +6,7 @@ vi.mock("../../src/api/camptocamp.js");
 
 const mockSearchRoutes = vi.mocked(api.searchRoutes);
 const mockGetRoute = vi.mocked(api.getRoute);
+const mockSearchWaypoints = vi.mocked(api.searchWaypoints);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -46,6 +47,159 @@ describe("handleSearchRoutes", () => {
     expect(result).toContain("Rating: ED");
     expect(result).toContain("[53914] Arête des Cosmiques");
     expect(result).not.toContain("undefined");
+  });
+
+
+  it("resolves an exact French location to a waypoint ID", async () => {
+    mockSearchWaypoints.mockResolvedValueOnce({
+      total: 3,
+      documents: [
+        {
+          document_id: 106909,
+          locales: [{ lang: "fr", title: "La Bérarde" }],
+          waypoint_type: "access",
+          elevation: 1700,
+        },
+        {
+          document_id: 152303,
+          locales: [{ lang: "fr", title: "Refugio San Bernardo" }],
+          waypoint_type: "gite",
+          elevation: 2800,
+        },
+      ],
+    });
+
+    mockSearchRoutes.mockResolvedValueOnce({
+      total: 1,
+      documents: [
+        {
+          document_id: 841070,
+          locales: [
+            {
+              lang: "fr",
+              title: "Yellow Cop is Watching you",
+            },
+          ],
+          activities: ["rock_climbing"],
+          global_rating: "D+",
+          rock_free_rating: "6a",
+        },
+      ],
+    });
+
+    const result = await handleSearchRoutes({
+      location: "La Bérarde",
+      activities: ["rock_climbing"],
+      global_rating_max: "D+",
+      limit: 10,
+    });
+
+    expect(mockSearchWaypoints).toHaveBeenCalledWith(
+      "La Bérarde",
+      10
+    );
+
+    expect(mockSearchRoutes).toHaveBeenCalledWith(
+      expect.objectContaining({
+        waypointIds: [106909],
+        activities: ["rock_climbing"],
+        globalRatingMax: "D+",
+      })
+    );
+
+    expect(result).toContain("Yellow Cop is Watching you");
+  });
+
+  it("matches location names without accents or case sensitivity", async () => {
+    mockSearchWaypoints.mockResolvedValueOnce({
+      total: 2,
+      documents: [
+        {
+          document_id: 999,
+          locales: [{ lang: "fr", title: "Autre endroit" }],
+          waypoint_type: "access",
+        },
+        {
+          document_id: 106909,
+          locales: [{ lang: "fr", title: "La Bérarde" }],
+          waypoint_type: "access",
+          elevation: 1700,
+        },
+      ],
+    });
+
+    mockSearchRoutes.mockResolvedValueOnce({
+      total: 0,
+      documents: [],
+    });
+
+    await handleSearchRoutes({
+      location: "LA BERARDE",
+      limit: 10,
+    });
+
+    expect(mockSearchRoutes).toHaveBeenCalledWith(
+      expect.objectContaining({
+        waypointIds: [106909],
+      })
+    );
+  });
+
+  it("throws a clear error when no location waypoint is found", async () => {
+    mockSearchWaypoints.mockResolvedValueOnce({
+      total: 0,
+      documents: [],
+    });
+
+    await expect(
+      handleSearchRoutes({
+        location: "Lieu totalement introuvable",
+        limit: 10,
+      })
+    ).rejects.toThrow(
+      'No Camptocamp waypoint found for location "Lieu totalement introuvable".'
+    );
+
+    expect(mockSearchRoutes).not.toHaveBeenCalled();
+  });
+
+
+  it("normalizes aliases before calling the route API", async () => {
+    mockSearchWaypoints.mockResolvedValueOnce({
+      total: 1,
+      documents: [
+        {
+          document_id: 106909,
+          locales: [{ lang: "fr", title: "La Bérarde" }],
+          waypoint_type: "access",
+          elevation: 1700,
+        },
+      ],
+    });
+
+    mockSearchRoutes.mockResolvedValueOnce({
+      total: 0,
+      documents: [],
+    });
+
+    await handleSearchRoutes({
+      location: "La Bérarde",
+      activities: ["escalade"],
+      orientations: ["sud-est", "south"],
+      global_rating_max: "d+",
+      rock_free_rating_max: "6A",
+      limit: 10,
+    });
+
+    expect(mockSearchRoutes).toHaveBeenCalledWith(
+      expect.objectContaining({
+        waypointIds: [106909],
+        activities: ["rock_climbing"],
+        orientations: ["SE", "S"],
+        globalRatingMax: "D+",
+        rockFreeRatingMax: "6a",
+      })
+    );
   });
 
   it("returns empty message when no results", async () => {
