@@ -282,3 +282,21 @@ describe("handleGetRoute", () => {
     await expect(handleGetRoute({ id: 999 })).rejects.toThrow("Camptocamp API error: 404");
   });
 });
+
+describe("champs null de l'API (constaté en réel le 05/12/2026)", () => {
+  it("n'affiche jamais « nullm »", async () => {
+    mockSearchRoutes.mockResolvedValueOnce({
+      total: 1,
+      documents: [{ document_id: 1, locales: [{ lang: "fr", title: "R" }], activities: ["hiking"], elevation_max: null, height_diff_difficulties: null } as any],
+    });
+    const list = await handleSearchRoutes({ query: "x", limit: 10, offset: 0 });
+    expect(list).toBe("Found 1 route(s). Showing 1:\n\n- [1] R (hiking)");
+    mockGetRoute.mockResolvedValueOnce({
+      document_id: 2, locales: [{ lang: "fr", title: "D" }], activities: ["hiking"],
+      elevation_max: 3779, elevation_min: null, height_diff_up: null, height_diff_down: null,
+    } as any);
+    const detail = await handleGetRoute({ id: 2 });
+    expect(detail).not.toContain("null");
+    expect(detail).toContain("**Max elevation**: 3779m");
+  });
+});

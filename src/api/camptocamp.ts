@@ -10,6 +10,10 @@ export interface RouteSearchResult {
   height_diff_difficulties?: number;
   rock_free_rating?: string;
   global_rating?: string;
+  height_diff_up?: number;
+  orientations?: string[];
+  geometry?: { geom?: unknown; has_geom_detail?: boolean };
+  areas?: Array<{ document_id: number; area_type?: string; locales?: Array<{ lang: string; title: string }> }>;
 }
 
 export interface RouteSearchResponse {
@@ -66,7 +70,9 @@ export interface RouteDetail {
   durations?: string[];
   main_waypoint_id?: number;
   geometry?: {
+    geom?: unknown;
     geom_detail?: string;
+    has_geom_detail?: boolean;
   };
 }
 
@@ -75,6 +81,7 @@ export interface WaypointSearchResult {
   locales: Array<{ lang: string; title: string }>;
   waypoint_type: string;
   elevation?: number;
+  geometry?: { geom?: unknown };
 }
 
 export interface WaypointSearchResponse {
@@ -93,7 +100,7 @@ export interface WaypointDetail {
   waypoint_type: string;
   elevation?: number;
   geometry?: {
-    geom?: string;
+    geom?: unknown;
   };
 }
 

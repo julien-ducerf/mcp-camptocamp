@@ -1,6 +1,15 @@
 import { z } from "zod";
 import { searchWaypoints, getWaypoint } from "../api/camptocamp.js";
 import type { WaypointSearchResponse, WaypointDetail } from "../api/camptocamp.js";
+import {
+  canonicalUrl,
+  compact,
+  pickLocale,
+  pointFromGeom,
+  searchWaypointsOutput,
+  waypointDetailOutput,
+  type ToolResult,
+} from "../structured.js";
 
 export const searchWaypointsSchema = z.object({
   query: z.string().describe("Search query for waypoints (e.g. 'Mont Blanc', 'refuge Goûter')"),
@@ -33,10 +42,10 @@ function formatWaypointSearchResult(response: WaypointSearchResponse): string {
 }
 
 // geometry.geom is a GeoJSON Point serialized as a string, in Web Mercator (EPSG:3857)
-function parseCoordinates(geom?: string): { lat: number; lng: number } | undefined {
+function parseCoordinates(geom?: unknown): { lat: number; lng: number } | undefined {
   if (!geom) return undefined;
   try {
-    const parsed = JSON.parse(geom) as { coordinates?: [number, number] };
+    const parsed = (typeof geom === "string" ? JSON.parse(geom) : geom) as { coordinates?: [number, number] };
     if (!Array.isArray(parsed.coordinates)) return undefined;
     const [x, y] = parsed.coordinates;
     const R = 6378137;
@@ -73,29 +82,71 @@ function formatWaypointDetail(waypoint: WaypointDetail): string {
   return lines.join("\n");
 }
 
-export async function handleSearchWaypoints(input: SearchWaypointsInput): Promise<string> {
+export async function runSearchWaypoints(input: SearchWaypointsInput): Promise<ToolResult> {
   const response = await searchWaypoints(input.query, input.limit);
-  return formatWaypointSearchResult(response);
+  return {
+    text: formatWaypointSearchResult(response),
+    structured: {
+      total: response.total,
+      count: response.documents.length,
+      waypoints: response.documents.map((wp) =>
+        compact({
+          id: wp.document_id,
+          url: canonicalUrl("waypoints", wp.document_id),
+          title: pickLocale(wp.locales)?.title ?? "Untitled",
+          waypoint_type: wp.waypoint_type,
+          elevation: wp.elevation || undefined,
+          location: pointFromGeom(wp.geometry?.geom),
+        })
+      ),
+    },
+  };
+}
+
+export async function handleSearchWaypoints(input: SearchWaypointsInput): Promise<string> {
+  return (await runSearchWaypoints(input)).text;
+}
+
+export async function runGetWaypoint(input: GetWaypointInput): Promise<ToolResult> {
+  const waypoint = await getWaypoint(input.id);
+  const locale = pickLocale(waypoint.locales);
+  return {
+    text: formatWaypointDetail(waypoint),
+    structured: compact({
+      id: waypoint.document_id,
+      url: canonicalUrl("waypoints", waypoint.document_id),
+      title: locale?.title ?? "Untitled",
+      waypoint_type: waypoint.waypoint_type,
+      elevation: waypoint.elevation || undefined,
+      location: pointFromGeom(waypoint.geometry?.geom),
+      sections: (["description", "access"] as const).filter((k) => !!locale?.[k]),
+    }),
+  };
 }
 
 export async function handleGetWaypoint(input: GetWaypointInput): Promise<string> {
-  const waypoint = await getWaypoint(input.id);
-  return formatWaypointDetail(waypoint);
+  return (await runGetWaypoint(input)).text;
 }
 
 export const waypointToolDefinitions = [
   {
     name: "search_waypoints",
+    title: "Rechercher des points de passage",
     description:
       "Search for waypoints (summits, shelters, huts, bivouacs) on Camptocamp.org. Returns a list of matching waypoints with basic info (ID, title, type, elevation).",
     inputSchema: searchWaypointsSchema,
+    outputSchema: searchWaypointsOutput,
+    run: runSearchWaypoints,
     handler: handleSearchWaypoints,
   },
   {
     name: "get_waypoint",
+    title: "Fiche point de passage",
     description:
       "Get full details of a specific waypoint from Camptocamp.org by its ID, including altitude, GPS coordinates, and description.",
     inputSchema: getWaypointSchema,
+    outputSchema: waypointDetailOutput,
+    run: runGetWaypoint,
     handler: handleGetWaypoint,
   },
 ];
