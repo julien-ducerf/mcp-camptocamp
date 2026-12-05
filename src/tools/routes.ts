@@ -358,7 +358,7 @@ async function resolveNear(near: string): Promise<Municipality> {
   if (exact.length > 1 && qualifier) {
     const words = qualifier.split(" ").filter(Boolean);
     const narrowed = exact.filter((c) => {
-      const hay = normalizeName([c.postcode, c.context, c.citycode].filter(Boolean).join(" "));
+      const hay = normalizeName([c.postcode, c.context, c.citycode].filter(Boolean).join(" ")).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ");
       return words.every((w) => hay.split(" ").includes(w) || (w.length > 2 && hay.includes(w)));
     });
     if (narrowed.length) exact = narrowed;
@@ -368,7 +368,7 @@ async function resolveNear(near: string): Promise<Municipality> {
   if (unique.length > 1) {
     throw new Error(
       `Several communes are named "${rawName.trim()}": ${unique.map(describeMunicipality).join(" | ")}. ` +
-        `Ask the user which one, then retry with the department, for example "${rawName.trim()}, ${unique[0].context?.split(",")[1]?.trim() ?? unique[0].postcode ?? ""}".`
+        `Ask the user which one, then retry with the department number or the postcode, for example "${rawName.trim()}, ${unique[1]?.context?.split(",")[0]?.trim() ?? unique[1]?.postcode ?? ""}".`
     );
   }
   const suggestions = candidates.slice(0, 5).map(describeMunicipality);

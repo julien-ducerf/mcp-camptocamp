@@ -53,7 +53,7 @@ describe("search_routes autour d'une commune", () => {
       { name: "Saint-Martin", citycode: "1", context: "38, Isère, Auvergne-Rhône-Alpes", lat: 45, lon: 5 },
       { name: "Saint-Martin", citycode: "2", context: "73, Savoie, Auvergne-Rhône-Alpes", lat: 45.5, lon: 6 },
     ]);
-    await expect(runSearchRoutes({ near: "Saint-Martin", offset: 0, limit: 10 })).rejects.toThrow(/Several communes.*Isère.*Savoie/);
+    await expect(runSearchRoutes({ near: "Saint-Martin", offset: 0, limit: 10 })).rejects.toThrow(/Several communes.*Isère.*Savoie.*"Saint-Martin, 73"/);
     expect(searchRoutes).not.toHaveBeenCalled();
   });
 
@@ -66,6 +66,16 @@ describe("search_routes autour d'une commune", () => {
     const r = await runSearchRoutes({ near: "Saint-Martin, Savoie", offset: 0, limit: 10 });
     expect((r.structured as any).near.citycode).toBe("2");
     expect((r.structured as any).near.radius_km).toBe(10);
+  });
+
+  it("homonymes départagés par le numéro de département", async () => {
+    geocode.mockResolvedValueOnce([
+      { name: "Saint-Martin", citycode: "1", context: "38, Isère, Auvergne-Rhône-Alpes", lat: 45, lon: 5 },
+      { name: "Saint-Martin", citycode: "2", context: "73, Savoie, Auvergne-Rhône-Alpes", lat: 45.5, lon: 6 },
+    ]);
+    searchRoutes.mockResolvedValueOnce({ total: 0, documents: [] });
+    const r = await runSearchRoutes({ near: "Saint-Martin, 73", offset: 0, limit: 10 });
+    expect((r.structured as any).near.citycode).toBe("2");
   });
 
   it("nom approchant : jamais pris pour la commune demandée", async () => {
