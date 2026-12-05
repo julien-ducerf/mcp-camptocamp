@@ -186,8 +186,18 @@ function formatRouteSearchResult(response: RouteSearchResponse): string {
       route.locales.find((item) => item.lang === "fr") ??
       route.locales[0];
 
-    const title = locale?.title ?? "Untitled";
+    // Comme sur camptocamp.org : « Sommet : Itinéraire » (un titre seul comme « Versant E » ne dit pas où c'est)
+    const title = locale?.title_prefix
+      ? `${locale.title_prefix.trim()} : ${(locale?.title ?? "Untitled").trim()}`
+      : locale?.title ?? "Untitled";
     const activities = route.activities.join(", ");
+
+    const elevationGain =
+      route.height_diff_up != null
+        ? ` | Elevation gain: ${route.height_diff_up}m`
+        : "";
+
+    const track = route.geometry?.has_geom_detail ? " | GPS track" : "";
 
     const elevation =
       route.elevation_max != null
@@ -209,7 +219,7 @@ function formatRouteSearchResult(response: RouteSearchResponse): string {
 
     lines.push(
       `- [${route.document_id}] ${title} (${activities})` +
-        `${elevation}${globalRating}${rockRating}${difficultyHeight}`
+        `${elevation}${elevationGain}${globalRating}${rockRating}${difficultyHeight}${track}`
     );
   }
 
@@ -467,24 +477,7 @@ export async function runSearchRoutes(
       count: response.documents.length,
       offset: input.offset ?? 0,
       resolved_location: resolvedLocation,
-      routes: response.documents.map((route) => {
-        const locale = pickLocale(route.locales);
-        return compact({
-          id: route.document_id,
-          url: canonicalUrl("routes", route.document_id),
-          title: locale?.title ?? "Untitled",
-          title_prefix: locale?.title_prefix || undefined,
-          activities: route.activities,
-          elevation_max: route.elevation_max,
-          height_diff_up: route.height_diff_up,
-          height_diff_difficulties: route.height_diff_difficulties,
-          global_rating: route.global_rating || undefined,
-          rock_free_rating: route.rock_free_rating || undefined,
-          orientations: route.orientations?.length ? route.orientations : undefined,
-          countries: countriesOf(route.areas),
-          location: pointFromGeom(route.geometry?.geom),
-        });
-      }),
+      routes: response.documents.map((route) => routeSummary(route)),
     }),
   };
 }
@@ -505,6 +498,7 @@ function routeSummary(route: RouteSearchResponse["documents"][number], extra: Re
     orientations: route.orientations?.length ? route.orientations : undefined,
     countries: countriesOf(route.areas),
     location: pointFromGeom(route.geometry?.geom),
+    has_track: route.geometry?.has_geom_detail === true ? true : undefined,
     ...extra,
   });
 }

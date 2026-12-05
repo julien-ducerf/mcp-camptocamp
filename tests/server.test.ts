@@ -35,6 +35,14 @@ describe("contrat MCP", () => {
     }
   });
 
+  it("donne au modèle des consignes de source et de prudence", async () => {
+    const c = await connect();
+    const ins = c.getInstructions() ?? "";
+    expect(ins.length).toBeLessThanOrEqual(1000);
+    expect(ins).toMatch(/camptocamp\.org URL/);
+    expect(ins).toMatch(/not present places from other sources/);
+  });
+
   it("search_routes et search_waypoints acceptent area_id (de search_areas)", async () => {
     const c = await connect();
     m.searchRoutes.mockResolvedValueOnce({ total: 0, documents: [] });
@@ -45,7 +53,7 @@ describe("contrat MCP", () => {
     expect(m.searchWaypoints.mock.calls[0]).toEqual(["refuge", 10, undefined, 14409]);
   });
 
-  it("search_routes : texte identique, données structurées, lieu résolu", async () => {
+  it("search_routes : texte (sommet : itinéraire), données structurées, lieu résolu", async () => {
     m.searchWaypoints.mockResolvedValueOnce({
       total: 2,
       documents: [
@@ -70,7 +78,7 @@ describe("contrat MCP", () => {
     const r = await (await connect()).callTool({ name: "search_routes", arguments: { location: "la berarde" } });
     expect(r.isError).toBeFalsy();
     expect((r.content as Array<{ text: string }>)[0].text).toBe(
-      "Found 1 route(s). Showing 1:\n\n- [57842] Voie Gamma (mountain_climbing) | Max elevation: 4102m | Rating: ED"
+      "Found 1 route(s). Showing 1:\n\n- [57842] Barre des Écrins : Voie Gamma (mountain_climbing) | Max elevation: 4102m | Rating: ED"
     );
     const s = r.structuredContent as Record<string, any>;
     expect(s.resolved_location).toEqual({ query: "la berarde", waypoint_id: 106909, title: "La Bérarde", match: "exact_fr" });
