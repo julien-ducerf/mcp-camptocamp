@@ -1,8 +1,13 @@
+import type { ACTIVITY_RATING_KEYS } from "../structured.js";
+
 const BASE_URL = "https://api.camptocamp.org";
 const DEFAULT_LANG = "fr";
 const DEFAULT_LIMIT = 10;
 
-export interface RouteSearchResult {
+export type ActivityRatingKey = (typeof ACTIVITY_RATING_KEYS)[number];
+export type ActivityRatings = Partial<Record<ActivityRatingKey, string | null>>;
+
+export interface RouteSearchResult extends ActivityRatings {
   document_id: number;
   locales: Array<{ lang: string; title: string; title_prefix?: string }>;
   activities: string[];
@@ -48,11 +53,12 @@ export interface RouteSearchFilters {
   limit?: number;
 }
 
-export interface RouteDetail {
+export interface RouteDetail extends ActivityRatings {
   document_id: number;
   locales: Array<{
     lang: string;
     title: string;
+    title_prefix?: string;
     description?: string;
     remarks?: string;
     gear?: string;

@@ -93,6 +93,46 @@ describe("contrat MCP", () => {
     expect(hasUndefinedOrNull(s)).toBe(false);
   });
 
+  it("cotations d'activité (ski, randonnée…) : texte, données structurées et fiche ; valeurs vides omises", async () => {
+    m.searchRoutes.mockResolvedValueOnce({
+      total: 1,
+      documents: [
+        {
+          document_id: 1795394,
+          locales: [{ lang: "fr", title: "depuis Champagny le Haut ", title_prefix: "Refuge du Plan des Gouilles" }],
+          activities: ["skitouring"],
+          elevation_max: 2355,
+          height_diff_up: 880,
+          ski_rating: "2.2",
+          ski_exposition: "E1",
+          labande_global_rating: null,
+          hiking_rating: "",
+        } as any,
+      ],
+    });
+    const client = await connect();
+    const r = await client.callTool({ name: "search_routes", arguments: { query: "Gouilles" } });
+    expect(r.isError).toBeFalsy();
+    expect((r.content as Array<{ text: string }>)[0].text).toContain(
+      "- [1795394] Refuge du Plan des Gouilles : depuis Champagny le Haut (skitouring) | Max elevation: 2355m | Elevation gain: 880m | Ski rating: 2.2 | Ski exposure: E1"
+    );
+    const route = (r.structuredContent as any).routes[0];
+    expect(route).toMatchObject({ title: "depuis Champagny le Haut", ski_rating: "2.2", ski_exposition: "E1" });
+    expect(route).not.toHaveProperty("labande_global_rating");
+    expect(route).not.toHaveProperty("hiking_rating");
+
+    m.getRoute.mockResolvedValueOnce({
+      document_id: 1795394,
+      locales: [{ lang: "fr", title: "depuis Champagny le Haut", title_prefix: "Refuge du Plan des Gouilles" }],
+      activities: ["skitouring"],
+      labande_ski_rating: "S3",
+      ski_rating: "2.2",
+    } as any);
+    const d = await client.callTool({ name: "get_route", arguments: { id: 1795394 } });
+    expect(d.structuredContent).toMatchObject({ title_prefix: "Refuge du Plan des Gouilles", ski_rating: "2.2", labande_ski_rating: "S3" });
+    expect((d.content as Array<{ text: string }>)[0].text).toContain("**Ski rating**: 2.2\n**Labande ski rating**: S3");
+  });
+
   it("search_routes : correspondance approximative signalée, jamais masquée", async () => {
     m.searchWaypoints.mockResolvedValueOnce({
       total: 1,
