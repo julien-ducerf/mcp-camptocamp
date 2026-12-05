@@ -133,6 +133,35 @@ describe("contrat MCP", () => {
     expect((d.content as Array<{ text: string }>)[0].text).toContain("**Ski rating**: 2.2\n**Labande ski rating**: S3");
   });
 
+  it("get_route : photos Camptocamp avec vignette, licence et page de crédit ; fichier inconnu ignoré", async () => {
+    m.getRoute.mockResolvedValueOnce({
+      document_id: 57842,
+      locales: [{ lang: "fr", title: "Voie Gamma" }],
+      activities: ["mountain_climbing"],
+      associations: {
+        images: [
+          {
+            document_id: 37102, filename: "1187606161_920970396.jpg", image_type: "collaborative", author: null,
+            locales: [{ lang: "fr", title: "Voie Gamma" }],
+            license: { id: "CC-BY-SA-3.0", url: "https://creativecommons.org/licenses/by-sa/3.0/", attribution_url: "x" },
+          },
+          { document_id: 5, filename: "schema.svg", locales: [], license: null },
+          { document_id: 6, filename: null },
+        ],
+      },
+    } as any);
+    const r = await (await connect()).callTool({ name: "get_route", arguments: { id: 57842 } });
+    expect(r.isError).toBeFalsy();
+    expect((r.structuredContent as any).images).toEqual([
+      {
+        id: 37102, url: "https://www.camptocamp.org/images/37102",
+        thumbnail: "https://media.camptocamp.org/c2corg-active/1187606161_920970396MI.jpg",
+        title: "Voie Gamma", license: "CC-BY-SA-3.0", license_url: "https://creativecommons.org/licenses/by-sa/3.0/",
+      },
+      { id: 5, url: "https://www.camptocamp.org/images/5", thumbnail: "https://media.camptocamp.org/c2corg-active/schemaMI.jpg" },
+    ]);
+  });
+
   it("search_routes : correspondance approximative signalée, jamais masquée", async () => {
     m.searchWaypoints.mockResolvedValueOnce({
       total: 1,

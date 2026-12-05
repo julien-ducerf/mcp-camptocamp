@@ -4,7 +4,16 @@
 import { z } from "zod";
 
 export const SITE_URL = "https://www.camptocamp.org";
-export type DocType = "routes" | "waypoints" | "outings";
+export type DocType = "routes" | "waypoints" | "outings" | "images";
+export const MEDIA_URL = "https://media.camptocamp.org/c2corg-active";
+
+/** Vignette d'une image Camptocamp : taille MI (moyenne) ; un SVG a une vignette JPEG. */
+export function imageThumbnail(filename: string): string | undefined {
+  const m = /^([\w.-]+?)\.(jpe?g|png|gif|webp|svg)$/i.exec(filename);
+  if (!m) return undefined;
+  const ext = m[2].toLowerCase() === "svg" ? "jpg" : m[2];
+  return `${MEDIA_URL}/${m[1]}MI.${ext}`;
+}
 export const canonicalUrl = (type: DocType, id: number) => `${SITE_URL}/${type}/${id}`;
 
 type Locale = { lang: string; title: string; title_prefix?: string };
@@ -144,6 +153,19 @@ export const routeDetailOutput = {
   durations: z.array(z.string()).optional(),
   main_waypoint_id: z.number().optional(),
   has_track: z.boolean(),
+  images: z
+    .array(
+      z.object({
+        id: z.number(),
+        url: z.string(),
+        thumbnail: z.string(),
+        title: z.string().optional(),
+        author: z.string().optional(),
+        license: z.string().optional(),
+        license_url: z.string().optional(),
+      })
+    )
+    .optional(),
   sections: z.array(z.enum(["description", "remarks", "gear"])),
 };
 

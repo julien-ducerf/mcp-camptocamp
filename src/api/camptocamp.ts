@@ -76,6 +76,16 @@ export interface RouteDetail extends ActivityRatings {
   equipment_rating?: string;
   durations?: string[];
   main_waypoint_id?: number;
+  associations?: {
+    images?: Array<{
+      document_id: number;
+      filename?: string | null;
+      image_type?: string | null;
+      author?: string | null;
+      locales?: Array<{ lang: string; title?: string | null }>;
+      license?: { id?: string | null; url?: string | null; attribution_url?: string | null } | null;
+    }>;
+  };
   geometry?: {
     geom?: unknown;
     geom_detail?: string;
