@@ -7,6 +7,8 @@ import * as api from "../src/api/camptocamp.js";
 import { createServer } from "../src/server.js";
 
 vi.mock("../src/api/camptocamp.js");
+vi.mock("../src/api/geocoding.js");
+import * as geo from "../src/api/geocoding.js";
 const m = vi.mocked(api);
 
 async function connect() {
@@ -132,6 +134,14 @@ describe("contrat MCP", () => {
     const r = await (await connect()).callTool({ name: "search_routes", arguments: { query: "x" } });
     expect(r.isError).toBeFalsy();
     expect((r.structuredContent as any).routes[0]).toEqual({ id: 3, url: "https://www.camptocamp.org/routes/3", title: "T", activities: ["hiking"] });
+  });
+
+  it("search_routes near : sortie conforme au schéma déclaré", async () => {
+    vi.mocked(geo.geocodeMunicipality).mockResolvedValueOnce([{ name: "Seillonnaz", citycode: "01400", lat: 45.81, lon: 5.49 }]);
+    m.searchRoutes.mockResolvedValueOnce({ total: 0, documents: [] });
+    const r = await (await connect()).callTool({ name: "search_routes", arguments: { near: "Seillonnaz", radius_km: 20 } });
+    expect(r.isError).toBeFalsy();
+    expect((r.structuredContent as any).near).toMatchObject({ commune: "Seillonnaz", radius_km: 20, source: "IGN Géoplateforme" });
   });
 
   it("erreur API : isError sans structuredContent", async () => {

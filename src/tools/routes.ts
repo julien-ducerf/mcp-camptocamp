@@ -14,6 +14,8 @@ import {
   validateGlobalRating,
   validateRockFreeRating,
 } from "../converters/routes.js";
+import { geocodeMunicipality, type Municipality } from "../api/geocoding.js";
+import { bboxAround, distanceKm, normalizeName } from "../converters/geo.js";
 import {
   canonicalUrl,
   compact,
@@ -103,6 +105,22 @@ export const searchRoutesSchema = z.object({
     .describe(
       "Route orientations. Cardinal identifiers and common French or English names are accepted, for example ['SE'], ['sud-est'] or ['south-east']."
     ),
+
+  near: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(
+      "French municipality (commune) to search around, for example 'Seillonnaz' or 'Seillonnaz, Ain' or 'Saint-Martin, 38'. Use with radius_km. Resolved with the IGN Géoplateforme geocoder; if several communes share the name, the tool returns the candidates instead of guessing: ask the user which one and retry with the department."
+    ),
+
+  radius_km: z
+    .number()
+    .positive()
+    .max(50)
+    .optional()
+    .describe("Search radius in kilometres around 'near' (default 10, maximum 50)."),
 
   bbox: z
     .string()
@@ -322,9 +340,57 @@ async function resolveLocation(
   return resolved(response.documents[0], "first_result");
 }
 
+const DEFAULT_RADIUS_KM = 10;
+
+type ResolvedNear = Municipality & { radius_km: number; query: string };
+
+function describeMunicipality(m: Municipality): string {
+  return [m.name, m.postcode, m.context].filter(Boolean).join(", ");
+}
+
+/** Résout une commune sans jamais deviner : homonymes et noms approchants sont renvoyés comme erreur explicite. */
+async function resolveNear(near: string): Promise<Municipality> {
+  const [rawName, ...qualifiers] = near.split(/[,(]/);
+  const name = normalizeName(rawName.replace(/\b\d{2,5}\b/g, ""));
+  const qualifier = normalizeName([...qualifiers, ...(rawName.match(/\b\d{2,5}\b/g) ?? [])].join(" ").replace(/\)/g, ""));
+  const candidates = await geocodeMunicipality(near, 10);
+  let exact = candidates.filter((c) => normalizeName(c.name) === name);
+  if (exact.length > 1 && qualifier) {
+    const words = qualifier.split(" ").filter(Boolean);
+    const narrowed = exact.filter((c) => {
+      const hay = normalizeName([c.postcode, c.context, c.citycode].filter(Boolean).join(" ")).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ");
+      return words.every((w) => hay.split(" ").includes(w) || (w.length > 2 && hay.includes(w)));
+    });
+    if (narrowed.length) exact = narrowed;
+  }
+  const unique = [...new Map(exact.map((c) => [c.citycode, c])).values()];
+  if (unique.length === 1) return unique[0];
+  if (unique.length > 1) {
+    throw new Error(
+      `Several communes are named "${rawName.trim()}": ${unique.map(describeMunicipality).join(" | ")}. ` +
+        `Ask the user which one, then retry with the department number or the postcode, for example "${rawName.trim()}, ${unique[1]?.context?.split(",")[0]?.trim() ?? unique[1]?.postcode ?? ""}".`
+    );
+  }
+  const suggestions = candidates.slice(0, 5).map(describeMunicipality);
+  throw new Error(
+    `No French commune named "${rawName.trim()}" was found by the IGN geocoder.` +
+      (suggestions.length ? ` Closest names: ${suggestions.join(" | ")}. Ask the user to confirm before retrying.` : "")
+  );
+}
+
 export async function runSearchRoutes(
   input: SearchRoutesInput
 ): Promise<ToolResult> {
+  if (input.near && (input.location || input.bbox)) {
+    throw new Error("Use either 'near' (a commune and a radius), 'location' (a Camptocamp waypoint) or 'bbox', not several at once.");
+  }
+  if (input.radius_km !== undefined && !input.near) {
+    throw new Error("'radius_km' requires 'near'.");
+  }
+  let near: ResolvedNear | undefined;
+  if (input.near) {
+    near = { ...(await resolveNear(input.near)), radius_km: input.radius_km ?? DEFAULT_RADIUS_KM, query: input.near };
+  }
   const resolvedLocation = input.location
     ? await resolveLocation(input.location)
     : undefined;
@@ -374,12 +440,17 @@ export async function runSearchRoutes(
 
     orientations,
 
-    bbox: input.bbox,
+    bbox: near ? bboxAround(near.lat, near.lon, near.radius_km) : input.bbox,
     sort: input.sort,
 
     offset: input.offset,
-    limit: input.limit,
+    // Autour d'une commune : on demande l'emprise carrée puis on ne garde que le cercle.
+    limit: near ? 50 : input.limit,
   });
+
+  if (near) {
+    return formatNearResult(response, near, input.limit ?? 10, input.offset ?? 0);
+  }
 
   return {
     text: formatRouteSearchResult(response),
@@ -406,6 +477,71 @@ export async function runSearchRoutes(
           location: pointFromGeom(route.geometry?.geom),
         });
       }),
+    }),
+  };
+}
+
+function routeSummary(route: RouteSearchResponse["documents"][number], extra: Record<string, unknown> = {}) {
+  const locale = pickLocale(route.locales);
+  return compact({
+    id: route.document_id,
+    url: canonicalUrl("routes", route.document_id),
+    title: locale?.title ?? "Untitled",
+    title_prefix: locale?.title_prefix || undefined,
+    activities: route.activities,
+    elevation_max: route.elevation_max,
+    height_diff_up: route.height_diff_up,
+    height_diff_difficulties: route.height_diff_difficulties,
+    global_rating: route.global_rating || undefined,
+    rock_free_rating: route.rock_free_rating || undefined,
+    orientations: route.orientations?.length ? route.orientations : undefined,
+    countries: countriesOf(route.areas),
+    location: pointFromGeom(route.geometry?.geom),
+    ...extra,
+  });
+}
+
+function formatNearResult(response: RouteSearchResponse, near: ResolvedNear, limit: number, offset: number): ToolResult {
+  const within = response.documents
+    .map((route) => {
+      const loc = pointFromGeom(route.geometry?.geom);
+      return { route, distance: loc ? distanceKm(near, loc) : undefined };
+    })
+    // Sans position connue, on ne peut pas affirmer qu'un itinéraire est dans le rayon : il est écarté.
+    .filter((r): r is { route: typeof r.route; distance: number } => r.distance !== undefined && r.distance <= near.radius_km)
+    .sort((a, b) => a.distance - b.distance)
+    .slice(0, limit);
+  const place = describeMunicipality(near);
+  const truncated = response.total > response.documents.length;
+  const lines = [
+    `Around ${place} (radius ${near.radius_km} km, commune resolved with the IGN geocoder):`,
+    within.length === 0 ? "No routes found." : `Showing ${within.length} route(s), nearest first:\n`,
+  ];
+  for (const { route, distance } of within) {
+    const t = formatRouteSearchResult({ total: 1, documents: [route] }).split("\n").pop();
+    lines.push(`${t} | Distance: ${distance.toFixed(1)} km`);
+  }
+  if (truncated) {
+    lines.push(`\nNote: the area contains more routes than were examined (${response.documents.length} of ${response.total}); narrow the filters or the radius for a complete list.`);
+  }
+  return {
+    text: lines.join("\n"),
+    structured: compact({
+      total: within.length,
+      count: within.length,
+      offset,
+      near: compact({
+        query: near.query,
+        commune: near.name,
+        citycode: near.citycode,
+        postcode: near.postcode,
+        context: near.context,
+        location: { lat: Number(near.lat.toFixed(6)), lon: Number(near.lon.toFixed(6)) },
+        radius_km: near.radius_km,
+        source: "IGN Géoplateforme",
+      }),
+      complete: !truncated,
+      routes: within.map(({ route, distance }) => routeSummary(route, { distance_km: Number(distance.toFixed(1)) })),
     }),
   };
 }
@@ -457,7 +593,7 @@ export const routeToolDefinitions = [
     name: "search_routes",
     title: "Rechercher des itinéraires",
     description:
-      "Search Camptocamp mountain routes using natural geographic locations, activities, difficulty, climbing grades, elevation, height difference and orientation. When location is provided, the tool automatically resolves it to a Camptocamp waypoint. Common French and English aliases are accepted for activities and orientations.",
+      "Search Camptocamp mountain routes using natural geographic locations, a radius around any French commune (near + radius_km, e.g. hikes within 20 km of Seillonnaz), activities, difficulty, climbing grades, elevation, height difference and orientation. When location is provided, the tool automatically resolves it to a Camptocamp waypoint. Common French and English aliases are accepted for activities and orientations.",
     inputSchema: searchRoutesSchema,
     outputSchema: searchRoutesOutput,
     run: runSearchRoutes,
