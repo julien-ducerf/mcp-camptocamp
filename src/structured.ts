@@ -61,9 +61,23 @@ export const routeSummary = z.object({
   orientations: z.array(z.string()).optional(),
   countries: z.array(z.string()).optional(),
   location: point.optional(),
+  distance_km: z.number().optional(),
 });
 
 export const searchRoutesOutput = {
+  near: z
+    .object({
+      query: z.string(),
+      commune: z.string(),
+      citycode: z.string(),
+      postcode: z.string().optional(),
+      context: z.string().optional(),
+      location: point,
+      radius_km: z.number(),
+      source: z.string(),
+    })
+    .optional(),
+  complete: z.boolean().optional(),
   total: z.number(),
   count: z.number(),
   offset: z.number(),
