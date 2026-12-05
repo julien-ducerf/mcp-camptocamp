@@ -14,6 +14,7 @@ import {
 export const searchWaypointsSchema = z.object({
   query: z.string().describe("Search query for waypoints (e.g. 'Mont Blanc', 'refuge Goûter')"),
   limit: z.number().int().min(1).max(50).optional().default(10).describe("Maximum number of results"),
+  area_id: z.number().int().positive().optional().describe("Camptocamp area ID from search_areas, to search only within that area"),
 });
 
 export const getWaypointSchema = z.object({
@@ -83,7 +84,10 @@ function formatWaypointDetail(waypoint: WaypointDetail): string {
 }
 
 export async function runSearchWaypoints(input: SearchWaypointsInput): Promise<ToolResult> {
-  const response = await searchWaypoints(input.query, input.limit);
+  const response =
+    input.area_id !== undefined
+      ? await searchWaypoints(input.query, input.limit, undefined, input.area_id)
+      : await searchWaypoints(input.query, input.limit);
   return {
     text: formatWaypointSearchResult(response),
     structured: {

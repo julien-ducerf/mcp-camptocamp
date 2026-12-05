@@ -246,3 +246,16 @@ describe("getOuting", () => {
     await expect(getOuting(999)).rejects.toThrow("Camptocamp API error: 404");
   });
 });
+
+describe("area_id (paramètre a)", () => {
+  it("searchRoutes et searchWaypoints transmettent a", async () => {
+    const { searchRoutes, searchWaypoints } = await import("../../src/api/camptocamp.js");
+    const f = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ total: 0, documents: [] }) });
+    vi.stubGlobal("fetch", f);
+    await searchRoutes({ areaIds: [14409] });
+    await searchWaypoints("refuge", 10, "fr", 14409);
+    expect(new URL(f.mock.calls[0][0]).searchParams.get("a")).toBe("14409");
+    expect(new URL(f.mock.calls[1][0]).searchParams.get("a")).toBe("14409");
+    vi.unstubAllGlobals();
+  });
+});
