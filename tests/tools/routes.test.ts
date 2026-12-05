@@ -42,7 +42,7 @@ describe("handleSearchRoutes", () => {
     const result = await handleSearchRoutes({ query: "Barre des Écrins", limit: 10 });
 
     expect(result).toContain("Found 2 route(s)");
-    expect(result).toContain("[57842] Voie Gamma");
+    expect(result).toContain("[57842] Barre des Écrins : Voie Gamma");
     expect(result).toContain("4102m");
     expect(result).toContain("Rating: ED");
     expect(result).toContain("[53914] Arête des Cosmiques");
@@ -280,6 +280,19 @@ describe("handleGetRoute", () => {
     mockGetRoute.mockRejectedValueOnce(new Error("Camptocamp API error: 404"));
 
     await expect(handleGetRoute({ id: 999 })).rejects.toThrow("Camptocamp API error: 404");
+  });
+});
+
+describe("liste enrichie (test ChatGPT du 05/12/2026)", () => {
+  it("affiche le D+ et la présence d'une trace GPS", async () => {
+    mockSearchRoutes.mockResolvedValueOnce({
+      total: 1,
+      documents: [{ document_id: 3, locales: [{ lang: "fr", title: "Versant E", title_prefix: "Pointe de la Vélière" }], activities: ["hiking"],
+        elevation_max: 2502, height_diff_up: 900, geometry: { has_geom_detail: true } }],
+    });
+    expect(await handleSearchRoutes({ query: "x", limit: 10, offset: 0 })).toBe(
+      "Found 1 route(s). Showing 1:\n\n- [3] Pointe de la Vélière : Versant E (hiking) | Max elevation: 2502m | Elevation gain: 900m | GPS track"
+    );
   });
 });
 

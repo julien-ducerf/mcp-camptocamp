@@ -61,6 +61,7 @@ export const routeSummary = z.object({
   orientations: z.array(z.string()).optional(),
   countries: z.array(z.string()).optional(),
   location: point.optional(),
+  has_track: z.boolean().optional(),
   distance_km: z.number().optional(),
 });
 

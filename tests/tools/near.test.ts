@@ -45,7 +45,7 @@ describe("search_routes autour d'une commune", () => {
     expect(s.near).toMatchObject({ query: "Seillonnaz", commune: "Seillonnaz", citycode: "01400", radius_km: 20 });
     expect(s.complete).toBe(true);
     expect(r.text).toContain("Around Seillonnaz, 01470, 01, Ain");
-    expect(r.text).toContain("[2] R2 (hiking) | Distance: 5.6 km");
+    expect(r.text).toContain("[2] R2 (hiking) | Elevation gain: 600m | Distance: 5.6 km");
   });
 
   it("homonymes : renvoie les candidats sans choisir", async () => {
