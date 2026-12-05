@@ -1,0 +1,143 @@
+// Contrat MCP de bout en bout (client ↔ serveur en mémoire, API mockée) :
+// texte inchangé, structuredContent conforme à l'outputSchema, annotations, URL canoniques, aucun champ absent émis.
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import * as api from "../src/api/camptocamp.js";
+import { createServer } from "../src/server.js";
+
+vi.mock("../src/api/camptocamp.js");
+const m = vi.mocked(api);
+
+async function connect() {
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "0" });
+  await Promise.all([createServer().connect(a), client.connect(b)]);
+  return client;
+}
+const hasUndefinedOrNull = (v: unknown): boolean =>
+  v === null || v === undefined || (typeof v === "object" && Object.values(v as object).some(hasUndefinedOrNull));
+
+beforeEach(() => vi.clearAllMocks());
+
+describe("contrat MCP", () => {
+  it("déclare les 6 outils en lecture seule avec titre et outputSchema", async () => {
+    const { tools } = await (await connect()).listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(
+      ["get_outing", "get_route", "get_waypoint", "search_routes", "search_user_outings", "search_waypoints"]
+    );
+    for (const t of tools) {
+      expect(t.annotations).toMatchObject({ readOnlyHint: true, idempotentHint: true, openWorldHint: true });
+      expect(t.title).toBeTruthy();
+      expect(t.outputSchema?.type).toBe("object");
+    }
+  });
+
+  it("search_routes : texte identique, données structurées, lieu résolu", async () => {
+    m.searchWaypoints.mockResolvedValueOnce({
+      total: 2,
+      documents: [
+        { document_id: 1, locales: [{ lang: "fr", title: "Autre" }], waypoint_type: "summit" },
+        { document_id: 106909, locales: [{ lang: "fr", title: "La Bérarde" }], waypoint_type: "access" },
+      ],
+    });
+    m.searchRoutes.mockResolvedValueOnce({
+      total: 1,
+      documents: [
+        {
+          document_id: 57842,
+          locales: [{ lang: "fr", title: "Voie Gamma", title_prefix: "Barre des Écrins" }],
+          activities: ["mountain_climbing"],
+          elevation_max: 4102,
+          global_rating: "ED",
+          geometry: { geom: '{"type":"Point","coordinates":[713000.0,5610000.0]}' },
+          areas: [{ document_id: 14274, area_type: "country", locales: [{ lang: "fr", title: "France" }] }],
+        },
+      ],
+    });
+    const r = await (await connect()).callTool({ name: "search_routes", arguments: { location: "la berarde" } });
+    expect(r.isError).toBeFalsy();
+    expect((r.content as Array<{ text: string }>)[0].text).toBe(
+      "Found 1 route(s). Showing 1:\n\n- [57842] Voie Gamma (mountain_climbing) | Max elevation: 4102m | Rating: ED"
+    );
+    const s = r.structuredContent as Record<string, any>;
+    expect(s.resolved_location).toEqual({ query: "la berarde", waypoint_id: 106909, title: "La Bérarde", match: "exact_fr" });
+    expect(s.routes[0]).toMatchObject({
+      id: 57842,
+      url: "https://www.camptocamp.org/routes/57842",
+      title_prefix: "Barre des Écrins",
+      countries: ["France"],
+    });
+    expect(s.routes[0].location.lat).toBeCloseTo(44.92, 1);
+    expect(s.routes[0]).not.toHaveProperty("rock_free_rating");
+    expect(hasUndefinedOrNull(s)).toBe(false);
+  });
+
+  it("search_routes : correspondance approximative signalée, jamais masquée", async () => {
+    m.searchWaypoints.mockResolvedValueOnce({
+      total: 1,
+      documents: [{ document_id: 9, locales: [{ lang: "fr", title: "Seillonnaz-le-Haut" }], waypoint_type: "access" }],
+    });
+    m.searchRoutes.mockResolvedValueOnce({ total: 0, documents: [] });
+    const r = await (await connect()).callTool({ name: "search_routes", arguments: { location: "Seillonnaz" } });
+    expect((r.structuredContent as any).resolved_location.match).toBe("first_result");
+    expect((r.structuredContent as any).routes).toEqual([]);
+  });
+
+  it("get_route : sections disponibles sans recopier le texte contributeur", async () => {
+    m.getRoute.mockResolvedValueOnce({
+      document_id: 53914,
+      locales: [{ lang: "fr", title: "Arête des Cosmiques", description: "Texte libre <img src=x>", gear: "corde" }],
+      activities: ["mountain_climbing"],
+      elevation_max: 3842,
+      geometry: { geom_detail: "{}" },
+    });
+    const r = await (await connect()).callTool({ name: "get_route", arguments: { id: 53914 } });
+    const s = r.structuredContent as Record<string, any>;
+    expect(s).toMatchObject({ id: 53914, url: "https://www.camptocamp.org/routes/53914", has_track: true, sections: ["description", "gear"] });
+    expect(JSON.stringify(s)).not.toContain("Texte libre");
+  });
+
+  it("get_waypoint, search_user_outings, get_outing : structurés et URL canoniques", async () => {
+    const c = await connect();
+    m.getWaypoint.mockResolvedValueOnce({
+      document_id: 37916, locales: [{ lang: "fr", title: "Mont Pourri" }], waypoint_type: "summit", elevation: 3779,
+      geometry: { geom: '{"type":"Point","coordinates":[763671.18,5705035.6]}' },
+    });
+    const w = (await c.callTool({ name: "get_waypoint", arguments: { id: 37916 } })).structuredContent as any;
+    expect(w).toMatchObject({ url: "https://www.camptocamp.org/waypoints/37916", elevation: 3779, sections: [] });
+    expect(w.location.lon).toBeCloseTo(6.86, 1);
+
+    m.searchUserOutings.mockResolvedValueOnce({ total: 1, documents: [{ document_id: 5, locales: [{ lang: "fr", title: "S" }], activities: ["hiking"] }] });
+    const so = (await c.callTool({ name: "search_user_outings", arguments: { user_id: 1 } })).structuredContent as any;
+    expect(so.outings[0]).toEqual({ id: 5, url: "https://www.camptocamp.org/outings/5", title: "S", activities: ["hiking"] });
+
+    m.getOuting.mockResolvedValueOnce({
+      document_id: 6, locales: [{ lang: "fr", title: "O", conditions: "bonnes" }], activities: ["hiking"],
+      associations: { routes: [{ document_id: 7, locales: [{ lang: "fr", title: "R" }] }] },
+    });
+    const o = (await c.callTool({ name: "get_outing", arguments: { id: 6 } })).structuredContent as any;
+    expect(o.routes).toEqual([{ id: 7, url: "https://www.camptocamp.org/routes/7", title: "R" }]);
+    expect(o.sections).toEqual(["conditions"]);
+  });
+
+  it("champs null de l'API : omis, et la validation de sortie passe", async () => {
+    m.searchRoutes.mockResolvedValueOnce({
+      total: 1,
+      documents: [{
+        document_id: 3, locales: [{ lang: "fr", title: "T", title_prefix: null }], activities: ["hiking"],
+        elevation_max: null, global_rating: null, orientations: null, geometry: { geom: null }, areas: null,
+      } as any],
+    });
+    const r = await (await connect()).callTool({ name: "search_routes", arguments: { query: "x" } });
+    expect(r.isError).toBeFalsy();
+    expect((r.structuredContent as any).routes[0]).toEqual({ id: 3, url: "https://www.camptocamp.org/routes/3", title: "T", activities: ["hiking"] });
+  });
+
+  it("erreur API : isError sans structuredContent", async () => {
+    m.getRoute.mockRejectedValueOnce(new Error("Camptocamp API error: 404 Not Found"));
+    const r = await (await connect()).callTool({ name: "get_route", arguments: { id: 1 } });
+    expect(r.isError).toBe(true);
+    expect(r.structuredContent).toBeUndefined();
+  });
+});

@@ -14,6 +14,16 @@ import {
   validateGlobalRating,
   validateRockFreeRating,
 } from "../converters/routes.js";
+import {
+  canonicalUrl,
+  compact,
+  countriesOf,
+  pickLocale,
+  pointFromGeom,
+  routeDetailOutput,
+  searchRoutesOutput,
+  type ToolResult,
+} from "../structured.js";
 
 export const searchRoutesSchema = z.object({
   query: z
@@ -256,9 +266,16 @@ function normalizeLocationName(value: string): string {
     .toLocaleLowerCase("fr");
 }
 
-async function resolveLocationWaypointId(
+type ResolvedLocation = {
+  query: string;
+  waypoint_id: number;
+  title: string;
+  match: "exact_fr" | "exact_other_language" | "first_result";
+};
+
+async function resolveLocation(
   location: string
-): Promise<number> {
+): Promise<ResolvedLocation> {
   const response = await searchWaypoints(location, 10);
 
   if (response.documents.length === 0) {
@@ -277,8 +294,18 @@ async function resolveLocationWaypointId(
     )
   );
 
+  const resolved = (
+    waypoint: (typeof response.documents)[number],
+    match: ResolvedLocation["match"]
+  ): ResolvedLocation => ({
+    query: location,
+    waypoint_id: waypoint.document_id,
+    title: pickLocale(waypoint.locales)?.title ?? "Untitled",
+    match,
+  });
+
   if (exactFrenchMatch) {
-    return exactFrenchMatch.document_id;
+    return resolved(exactFrenchMatch, "exact_fr");
   }
 
   const exactAnyLanguageMatch = response.documents.find((waypoint) =>
@@ -289,17 +316,20 @@ async function resolveLocationWaypointId(
   );
 
   if (exactAnyLanguageMatch) {
-    return exactAnyLanguageMatch.document_id;
+    return resolved(exactAnyLanguageMatch, "exact_other_language");
   }
 
-  return response.documents[0].document_id;
+  return resolved(response.documents[0], "first_result");
 }
 
-export async function handleSearchRoutes(
+export async function runSearchRoutes(
   input: SearchRoutesInput
-): Promise<string> {
-  const waypointIds = input.location
-    ? [await resolveLocationWaypointId(input.location)]
+): Promise<ToolResult> {
+  const resolvedLocation = input.location
+    ? await resolveLocation(input.location)
+    : undefined;
+  const waypointIds = resolvedLocation
+    ? [resolvedLocation.waypoint_id]
     : undefined;
 
   const activities = normalizeActivities(input.activities);
@@ -351,29 +381,96 @@ export async function handleSearchRoutes(
     limit: input.limit,
   });
 
-  return formatRouteSearchResult(response);
+  return {
+    text: formatRouteSearchResult(response),
+    structured: compact({
+      total: response.total,
+      count: response.documents.length,
+      offset: input.offset ?? 0,
+      resolved_location: resolvedLocation,
+      routes: response.documents.map((route) => {
+        const locale = pickLocale(route.locales);
+        return compact({
+          id: route.document_id,
+          url: canonicalUrl("routes", route.document_id),
+          title: locale?.title ?? "Untitled",
+          title_prefix: locale?.title_prefix || undefined,
+          activities: route.activities,
+          elevation_max: route.elevation_max,
+          height_diff_up: route.height_diff_up,
+          height_diff_difficulties: route.height_diff_difficulties,
+          global_rating: route.global_rating || undefined,
+          rock_free_rating: route.rock_free_rating || undefined,
+          orientations: route.orientations?.length ? route.orientations : undefined,
+          countries: countriesOf(route.areas),
+          location: pointFromGeom(route.geometry?.geom),
+        });
+      }),
+    }),
+  };
+}
+
+export async function handleSearchRoutes(
+  input: SearchRoutesInput
+): Promise<string> {
+  return (await runSearchRoutes(input)).text;
+}
+
+export async function runGetRoute(input: GetRouteInput): Promise<ToolResult> {
+  const route = await getRoute(input.id);
+  const locale = pickLocale(route.locales);
+  const sections = (["description", "remarks", "gear"] as const).filter(
+    (key) => !!locale?.[key]
+  );
+  return {
+    text: formatRouteDetail(route),
+    structured: compact({
+      id: route.document_id,
+      url: canonicalUrl("routes", route.document_id),
+      title: locale?.title ?? "Untitled",
+      activities: route.activities,
+      global_rating: route.global_rating || undefined,
+      rock_free_rating: route.rock_free_rating || undefined,
+      rock_required_rating: route.rock_required_rating || undefined,
+      engagement_rating: route.engagement_rating || undefined,
+      equipment_rating: route.equipment_rating || undefined,
+      elevation_max: route.elevation_max,
+      elevation_min: route.elevation_min,
+      height_diff_up: route.height_diff_up,
+      height_diff_down: route.height_diff_down,
+      durations: route.durations?.length ? route.durations : undefined,
+      main_waypoint_id: route.main_waypoint_id,
+      has_track: !!(route.geometry?.geom_detail || route.geometry?.has_geom_detail),
+      sections: [...sections],
+    }),
+  };
 }
 
 export async function handleGetRoute(
   input: GetRouteInput
 ): Promise<string> {
-  const route = await getRoute(input.id);
-  return formatRouteDetail(route);
+  return (await runGetRoute(input)).text;
 }
 
 export const routeToolDefinitions = [
   {
     name: "search_routes",
+    title: "Rechercher des itinéraires",
     description:
       "Search Camptocamp mountain routes using natural geographic locations, activities, difficulty, climbing grades, elevation, height difference and orientation. When location is provided, the tool automatically resolves it to a Camptocamp waypoint. Common French and English aliases are accepted for activities and orientations.",
     inputSchema: searchRoutesSchema,
+    outputSchema: searchRoutesOutput,
+    run: runSearchRoutes,
     handler: handleSearchRoutes,
   },
   {
     name: "get_route",
+    title: "Fiche itinéraire",
     description:
       "Get full details of a specific route from Camptocamp.org by its ID, including description, ratings, elevation data and gear requirements.",
     inputSchema: getRouteSchema,
+    outputSchema: routeDetailOutput,
+    run: runGetRoute,
     handler: handleGetRoute,
   },
 ];

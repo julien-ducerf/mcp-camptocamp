@@ -1,6 +1,14 @@
 import { z } from "zod";
 import { searchUserOutings, getOuting } from "../api/camptocamp.js";
 import type { OutingSearchResponse, OutingDetail } from "../api/camptocamp.js";
+import {
+  canonicalUrl,
+  compact,
+  outingDetailOutput,
+  pickLocale,
+  searchUserOutingsOutput,
+  type ToolResult,
+} from "../structured.js";
 
 export const searchUserOutingsSchema = z.object({
   user_id: z
@@ -112,29 +120,98 @@ function formatOutingDetail(outing: OutingDetail): string {
   return lines.join("\n");
 }
 
-export async function handleSearchUserOutings(input: SearchUserOutingsInput): Promise<string> {
+export async function runSearchUserOutings(input: SearchUserOutingsInput): Promise<ToolResult> {
   const response = await searchUserOutings(input.user_id, input.limit);
-  return formatOutingSearchResult(response, input.user_id);
+  return {
+    text: formatOutingSearchResult(response, input.user_id),
+    structured: {
+      user_id: input.user_id,
+      total: response.total,
+      count: response.documents.length,
+      outings: response.documents.map((o) =>
+        compact({
+          id: o.document_id,
+          url: canonicalUrl("outings", o.document_id),
+          title: pickLocale(o.locales)?.title ?? "Untitled",
+          activities: o.activities,
+          date_start: o.date_start || undefined,
+          date_end: o.date_end || undefined,
+          elevation_max: o.elevation_max || undefined,
+          height_diff_up: o.height_diff_up || undefined,
+          global_rating: o.global_rating || undefined,
+          hiking_rating: o.hiking_rating || undefined,
+          rock_free_rating: o.rock_free_rating || undefined,
+          author: o.author,
+        })
+      ),
+    },
+  };
+}
+
+export async function handleSearchUserOutings(input: SearchUserOutingsInput): Promise<string> {
+  return (await runSearchUserOutings(input)).text;
+}
+
+export async function runGetOuting(input: GetOutingInput): Promise<ToolResult> {
+  const o = await getOuting(input.id);
+  const locale = pickLocale(o.locales);
+  const routes = o.associations?.routes?.map((r) => ({
+    id: r.document_id,
+    url: canonicalUrl("routes", r.document_id),
+    title: pickLocale(r.locales)?.title ?? "Untitled",
+  }));
+  return {
+    text: formatOutingDetail(o),
+    structured: compact({
+      id: o.document_id,
+      url: canonicalUrl("outings", o.document_id),
+      title: locale?.title ?? "Untitled",
+      activities: o.activities,
+      date_start: o.date_start || undefined,
+      date_end: o.date_end || undefined,
+      author: o.author,
+      participant_count: o.participant_count || undefined,
+      global_rating: o.global_rating || undefined,
+      hiking_rating: o.hiking_rating || undefined,
+      rock_free_rating: o.rock_free_rating || undefined,
+      engagement_rating: o.engagement_rating || undefined,
+      equipment_rating: o.equipment_rating || undefined,
+      condition_rating: o.condition_rating || undefined,
+      elevation_max: o.elevation_max || undefined,
+      elevation_min: o.elevation_min || undefined,
+      height_diff_up: o.height_diff_up || undefined,
+      height_diff_down: o.height_diff_down || undefined,
+      routes: routes?.length ? routes : undefined,
+      sections: (["description", "route_description", "conditions", "weather", "timing", "participants"] as const).filter(
+        (k) => !!locale?.[k]
+      ),
+    }),
+  };
 }
 
 export async function handleGetOuting(input: GetOutingInput): Promise<string> {
-  const outing = await getOuting(input.id);
-  return formatOutingDetail(outing);
+  return (await runGetOuting(input)).text;
 }
 
 export const outingToolDefinitions = [
   {
     name: "search_user_outings",
+    title: "Sorties d'un utilisateur",
     description:
       "List outings (trip reports) published by a Camptocamp user. Returns outings with ID, title, activities, date, elevation, and rating. Use the user_id from the Camptocamp profile URL (e.g. u=430052).",
     inputSchema: searchUserOutingsSchema,
+    outputSchema: searchUserOutingsOutput,
+    run: runSearchUserOutings,
     handler: handleSearchUserOutings,
   },
   {
     name: "get_outing",
+    title: "Fiche sortie",
     description:
       "Get full details of a specific outing (trip report) from Camptocamp.org by its ID, including description, conditions, weather, participants, and associated routes.",
     inputSchema: getOutingSchema,
+    outputSchema: outingDetailOutput,
+    run: runGetOuting,
     handler: handleGetOuting,
   },
 ];
