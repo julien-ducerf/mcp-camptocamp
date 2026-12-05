@@ -20,6 +20,7 @@ import { geocodeMunicipality, type Municipality } from "../api/geocoding.js";
 import { bboxAround, distanceKm, normalizeName } from "../converters/geo.js";
 import {
   canonicalUrl,
+  imageThumbnail,
   compact,
   ACTIVITY_RATING_KEYS,
   countriesOf,
@@ -593,6 +594,30 @@ export async function handleSearchRoutes(
   return (await runSearchRoutes(input)).text;
 }
 
+const MAX_IMAGES = 6;
+
+/** Photos associées à l'itinéraire, avec leur licence et un lien vers leur page (crédit). */
+function routeImages(route: RouteDetail) {
+  const out = [];
+  for (const img of route.associations?.images ?? []) {
+    const thumbnail = img.filename ? imageThumbnail(img.filename) : undefined;
+    if (!thumbnail) continue;
+    out.push(
+      compact({
+        id: img.document_id,
+        url: canonicalUrl("images", img.document_id),
+        thumbnail,
+        title: pickLocale(img.locales?.map((l) => ({ ...l, title: l.title ?? "" })))?.title?.trim() || undefined,
+        author: img.author?.trim() || undefined,
+        license: img.license?.id ?? undefined,
+        license_url: img.license?.url ?? undefined,
+      })
+    );
+    if (out.length >= MAX_IMAGES) break;
+  }
+  return out.length ? out : undefined;
+}
+
 export async function runGetRoute(input: GetRouteInput): Promise<ToolResult> {
   const route = await getRoute(input.id);
   const locale = pickLocale(route.locales);
@@ -620,6 +645,7 @@ export async function runGetRoute(input: GetRouteInput): Promise<ToolResult> {
       durations: route.durations?.length ? route.durations : undefined,
       main_waypoint_id: route.main_waypoint_id,
       has_track: !!(route.geometry?.geom_detail || route.geometry?.has_geom_detail),
+      images: routeImages(route),
       sections: [...sections],
     }),
   };
