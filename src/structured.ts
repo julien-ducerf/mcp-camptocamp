@@ -43,8 +43,39 @@ export function countriesOf(areas: Area[] | undefined): string[] | undefined {
   return names.length ? names : undefined;
 }
 
+// Cotations propres à une activité (ski, randonnée, raquettes, glace, mixte, via ferrata, VTT).
+export const ACTIVITY_RATING_KEYS = [
+  "ski_rating",
+  "ski_exposition",
+  "labande_ski_rating",
+  "labande_global_rating",
+  "hiking_rating",
+  "snowshoe_rating",
+  "ice_rating",
+  "mixed_rating",
+  "via_ferrata_rating",
+  "mtb_up_rating",
+  "mtb_down_rating",
+  "hiking_mtb_exposition",
+] as const;
+
 // ---------- schémas de sortie (outputSchema) ----------
 const point = z.object({ lat: z.number(), lon: z.number() });
+// Cotations propres à une activité, présentes seulement quand Camptocamp les renseigne.
+const activityRatingFields = {
+  ski_rating: z.string().optional(),
+  ski_exposition: z.string().optional(),
+  labande_ski_rating: z.string().optional(),
+  labande_global_rating: z.string().optional(),
+  hiking_rating: z.string().optional(),
+  snowshoe_rating: z.string().optional(),
+  ice_rating: z.string().optional(),
+  mixed_rating: z.string().optional(),
+  via_ferrata_rating: z.string().optional(),
+  mtb_up_rating: z.string().optional(),
+  mtb_down_rating: z.string().optional(),
+  hiking_mtb_exposition: z.string().optional(),
+};
 const author = z.object({ name: z.string(), user_id: z.number() });
 
 export const routeSummary = z.object({
@@ -58,6 +89,7 @@ export const routeSummary = z.object({
   height_diff_difficulties: z.number().optional(),
   global_rating: z.string().optional(),
   rock_free_rating: z.string().optional(),
+  ...activityRatingFields,
   orientations: z.array(z.string()).optional(),
   countries: z.array(z.string()).optional(),
   location: point.optional(),
@@ -97,12 +129,14 @@ export const routeDetailOutput = {
   id: z.number(),
   url: z.string(),
   title: z.string(),
+  title_prefix: z.string().optional(),
   activities: z.array(z.string()),
   global_rating: z.string().optional(),
   rock_free_rating: z.string().optional(),
   rock_required_rating: z.string().optional(),
   engagement_rating: z.string().optional(),
   equipment_rating: z.string().optional(),
+  ...activityRatingFields,
   elevation_max: z.number().optional(),
   elevation_min: z.number().optional(),
   height_diff_up: z.number().optional(),

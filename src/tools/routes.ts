@@ -7,6 +7,8 @@ import {
 import type {
   RouteSearchResponse,
   RouteDetail,
+  ActivityRatings,
+  ActivityRatingKey,
 } from "../api/camptocamp.js";
 import {
   normalizeActivities,
@@ -19,6 +21,7 @@ import { bboxAround, distanceKm, normalizeName } from "../converters/geo.js";
 import {
   canonicalUrl,
   compact,
+  ACTIVITY_RATING_KEYS,
   countriesOf,
   pickLocale,
   pointFromGeom,
@@ -219,7 +222,7 @@ function formatRouteSearchResult(response: RouteSearchResponse): string {
 
     lines.push(
       `- [${route.document_id}] ${title} (${activities})` +
-        `${elevation}${elevationGain}${globalRating}${rockRating}${difficultyHeight}${track}`
+        `${elevation}${elevationGain}${globalRating}${rockRating}${activityRatingsText(route)}${difficultyHeight}${track}`
     );
   }
 
@@ -259,6 +262,10 @@ function formatRouteDetail(route: RouteDetail): string {
 
   if (route.equipment_rating) {
     lines.push(`**Equipment**: ${route.equipment_rating}`);
+  }
+
+  for (const [key, value] of Object.entries(activityRatings(route))) {
+    lines.push(`**${RATING_LABELS[key as ActivityRatingKey]}**: ${value}`);
   }
 
   if (route.elevation_max != null) {
@@ -482,19 +489,51 @@ export async function runSearchRoutes(
   };
 }
 
+const RATING_LABELS: Record<ActivityRatingKey, string> = {
+  ski_rating: "Ski rating",
+  ski_exposition: "Ski exposure",
+  labande_ski_rating: "Labande ski rating",
+  labande_global_rating: "Labande global rating",
+  hiking_rating: "Hiking rating",
+  snowshoe_rating: "Snowshoe rating",
+  ice_rating: "Ice rating",
+  mixed_rating: "Mixed rating",
+  via_ferrata_rating: "Via ferrata rating",
+  mtb_up_rating: "MTB up rating",
+  mtb_down_rating: "MTB down rating",
+  hiking_mtb_exposition: "Hiking/MTB exposure",
+};
+
+/** Cotations d'activité présentes (les valeurs vides ou nulles sont omises). */
+export function activityRatings(route: ActivityRatings): Partial<Record<ActivityRatingKey, string>> {
+  const out: Partial<Record<ActivityRatingKey, string>> = {};
+  for (const key of ACTIVITY_RATING_KEYS) {
+    const value = route[key];
+    if (typeof value === "string" && value.trim()) out[key] = value.trim();
+  }
+  return out;
+}
+
+function activityRatingsText(route: ActivityRatings): string {
+  return Object.entries(activityRatings(route))
+    .map(([key, value]) => ` | ${RATING_LABELS[key as ActivityRatingKey]}: ${value}`)
+    .join("");
+}
+
 function routeSummary(route: RouteSearchResponse["documents"][number], extra: Record<string, unknown> = {}) {
   const locale = pickLocale(route.locales);
   return compact({
     id: route.document_id,
     url: canonicalUrl("routes", route.document_id),
-    title: locale?.title ?? "Untitled",
-    title_prefix: locale?.title_prefix || undefined,
+    title: locale?.title?.trim() || "Untitled",
+    title_prefix: locale?.title_prefix?.trim() || undefined,
     activities: route.activities,
     elevation_max: route.elevation_max,
     height_diff_up: route.height_diff_up,
     height_diff_difficulties: route.height_diff_difficulties,
     global_rating: route.global_rating || undefined,
     rock_free_rating: route.rock_free_rating || undefined,
+    ...activityRatings(route),
     orientations: route.orientations?.length ? route.orientations : undefined,
     countries: countriesOf(route.areas),
     location: pointFromGeom(route.geometry?.geom),
@@ -565,13 +604,15 @@ export async function runGetRoute(input: GetRouteInput): Promise<ToolResult> {
     structured: compact({
       id: route.document_id,
       url: canonicalUrl("routes", route.document_id),
-      title: locale?.title ?? "Untitled",
+      title: locale?.title?.trim() || "Untitled",
+      title_prefix: locale?.title_prefix?.trim() || undefined,
       activities: route.activities,
       global_rating: route.global_rating || undefined,
       rock_free_rating: route.rock_free_rating || undefined,
       rock_required_rating: route.rock_required_rating || undefined,
       engagement_rating: route.engagement_rating || undefined,
       equipment_rating: route.equipment_rating || undefined,
+      ...activityRatings(route),
       elevation_max: route.elevation_max,
       elevation_min: route.elevation_min,
       height_diff_up: route.height_diff_up,
