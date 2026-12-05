@@ -183,7 +183,7 @@ function formatRouteSearchResult(response: RouteSearchResponse): string {
     const activities = route.activities.join(", ");
 
     const elevation =
-      route.elevation_max !== undefined
+      route.elevation_max != null
         ? ` | Max elevation: ${route.elevation_max}m`
         : "";
 
@@ -196,7 +196,7 @@ function formatRouteSearchResult(response: RouteSearchResponse): string {
       : "";
 
     const difficultyHeight =
-      route.height_diff_difficulties !== undefined
+      route.height_diff_difficulties != null
         ? ` | Difficulties height: ${route.height_diff_difficulties}m`
         : "";
 
@@ -244,19 +244,19 @@ function formatRouteDetail(route: RouteDetail): string {
     lines.push(`**Equipment**: ${route.equipment_rating}`);
   }
 
-  if (route.elevation_max !== undefined) {
+  if (route.elevation_max != null) {
     lines.push(`**Max elevation**: ${route.elevation_max}m`);
   }
 
-  if (route.elevation_min !== undefined) {
+  if (route.elevation_min != null) {
     lines.push(`**Min elevation**: ${route.elevation_min}m`);
   }
 
-  if (route.height_diff_up !== undefined) {
+  if (route.height_diff_up != null) {
     lines.push(`**Elevation gain**: ${route.height_diff_up}m`);
   }
 
-  if (route.height_diff_down !== undefined) {
+  if (route.height_diff_down != null) {
     lines.push(`**Elevation loss**: ${route.height_diff_down}m`);
   }
 
