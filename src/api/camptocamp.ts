@@ -25,6 +25,7 @@ export interface RouteSearchFilters {
   query?: string;
   activities?: string[];
   waypointIds?: number[];
+  areaIds?: number[];
 
   globalRatingMin?: string;
   globalRatingMax?: string;
@@ -158,6 +159,10 @@ export async function searchRoutesAdvanced(
     params.set("w", filters.waypointIds.join(","));
   }
 
+  if (filters.areaIds?.length) {
+    params.set("a", filters.areaIds.join(","));
+  }
+
   const globalRating = createRangeValue(
     filters.globalRatingMin,
     filters.globalRatingMax
@@ -225,9 +230,11 @@ export async function getRoute(id: number, lang = DEFAULT_LANG): Promise<RouteDe
 export async function searchWaypoints(
   query: string,
   limit = DEFAULT_LIMIT,
-  lang = DEFAULT_LANG
+  lang = DEFAULT_LANG,
+  areaId?: number
 ): Promise<WaypointSearchResponse> {
   const params = new URLSearchParams({ q: query, limit: String(limit), lang });
+  if (areaId !== undefined) params.set("a", String(areaId));
   const response = await fetch(`${BASE_URL}/waypoints?${params}`);
   if (!response.ok) {
     throw new Error(`Camptocamp API error: ${response.status} ${response.statusText}`);

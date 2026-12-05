@@ -44,6 +44,13 @@ export const searchRoutesSchema = z.object({
       "Natural geographic location or mountain sector, for example 'La Bérarde'. The tool resolves it to a Camptocamp waypoint and searches routes associated with that waypoint."
     ),
 
+  area_id: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe("Camptocamp area ID from search_areas (mountain range, French département, Swiss canton or country), e.g. 14409 for Vanoise."),
+
   activities: z
     .array(z.string())
     .optional()
@@ -425,6 +432,7 @@ export async function runSearchRoutes(
     query: input.query,
     activities,
     waypointIds,
+    areaIds: input.area_id !== undefined ? [input.area_id] : undefined,
 
     globalRatingMin,
     globalRatingMax,

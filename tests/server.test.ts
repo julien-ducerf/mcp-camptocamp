@@ -23,16 +23,26 @@ const hasUndefinedOrNull = (v: unknown): boolean =>
 beforeEach(() => vi.clearAllMocks());
 
 describe("contrat MCP", () => {
-  it("déclare les 6 outils en lecture seule avec titre et outputSchema", async () => {
+  it("déclare les 6 outils du fork (avec outputSchema) et les 9 repris de l'upstream, tous en lecture seule", async () => {
     const { tools } = await (await connect()).listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(
-      ["get_outing", "get_route", "get_waypoint", "search_routes", "search_user_outings", "search_waypoints"]
-    );
+    const fork = ["get_outing", "get_route", "get_waypoint", "search_routes", "search_user_outings", "search_waypoints"];
+    const upstream = ["get_area", "get_article", "get_book", "get_outings", "outing_stats", "search_areas", "search_articles", "search_books", "search_outings"];
+    expect(tools.map((t) => t.name).sort()).toEqual([...fork, ...upstream].sort());
     for (const t of tools) {
       expect(t.annotations).toMatchObject({ readOnlyHint: true, idempotentHint: true, openWorldHint: true });
       expect(t.title).toBeTruthy();
-      expect(t.outputSchema?.type).toBe("object");
+      if (fork.includes(t.name)) expect(t.outputSchema?.type).toBe("object");
     }
+  });
+
+  it("search_routes et search_waypoints acceptent area_id (de search_areas)", async () => {
+    const c = await connect();
+    m.searchRoutes.mockResolvedValueOnce({ total: 0, documents: [] });
+    await c.callTool({ name: "search_routes", arguments: { area_id: 14409, activities: ["hiking"] } });
+    expect((m.searchRoutes.mock.calls[0][0] as api.RouteSearchFilters).areaIds).toEqual([14409]);
+    m.searchWaypoints.mockResolvedValueOnce({ total: 0, documents: [] });
+    await c.callTool({ name: "search_waypoints", arguments: { query: "refuge", area_id: 14409 } });
+    expect(m.searchWaypoints.mock.calls[0]).toEqual(["refuge", 10, undefined, 14409]);
   });
 
   it("search_routes : texte identique, données structurées, lieu résolu", async () => {
